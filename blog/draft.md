@@ -44,7 +44,7 @@ The agent is called `proactive-oncall-agent`. Each time a teammate posts in the 
 1. Checks that the request really came from Slack, and answers Slack within three seconds.
 2. Drops the event if it has already seen it.
 3. Decides whether the event deserves the agent at all, and reacts with 👀 if it does.
-4. Investigates a checkout service with three read tools, then replies in the thread with each finding marked as confirmed or as a hypothesis.
+4. Investigates a toy service with three read tools, then replies in the thread with each finding marked as confirmed or as a hypothesis.
 5. Asks for approval, with Approve and Deny buttons, if it thinks a restart would help. The restart runs only after an approver clicks Approve.
 
 A second alert that arrives mid-investigation waits in a task list instead of interrupting the first.
@@ -79,7 +79,7 @@ Useful background, though none of it is a hard requirement:
 - Tool calling, sometimes called function calling. If it's new to you, the handbook's [What Are AI Agent Tools?](https://www.freecodecamp.org/news/ai-agent-per-user-oauth-slack-github/#heading-what-are-ai-agent-tools) section covers what this tutorial needs.
 - What a webhook is: an HTTP request another app sends you when something happens.
 
-The agent posts real Slack messages and the approval runs a real restart of the checkout service, so use a test channel until you've watched a few runs.
+The agent posts real Slack messages and the approval runs a real restart of the toy service, so use a test channel until you've watched a few runs.
 
 You don't need the Slack app to begin. The repository ships a fake-Slack script that signs and sends the same requests Slack would, so you can try each step on your own machine first:
 
@@ -179,10 +179,10 @@ Install the app to your workspace. Copy the **Bot User OAuth Token**, which star
 
 ### Step 2: Answer the URL Check
 
-Start the checkout service and the server before you touch Event Subscriptions:
+Start the toy service and the server before you touch Event Subscriptions:
 
 ```bash
-npm run toy     # terminal 1: the checkout service on port 4000
+npm run toy     # terminal 1: the toy service on port 4000
 npm start       # terminal 2: the agent on port 3000
 ```
 
@@ -436,7 +436,7 @@ Later, you can move the rule into a policy engine such as [Open Policy Agent](ht
 
 ## How to Give the Agent Read-Only Tools
 
-Once an event is delivered, the agent investigates with three tools against the checkout service.
+Once an event is delivered, the agent investigates with three tools against the toy service.
 
 ### Step 1: Define Three Read Tools
 
@@ -474,7 +474,7 @@ export function createReadTools({ baseUrl, fetchImpl = fetch }) {
 
 Each tool answers a question an on-call engineer asks first: is it up, what is it saying, and what changed? None of them changes anything, so the agent can call them freely.
 
-The checkout service is a small HTTP server that stands in for one of your real services, and the demo starts it with `npm run toy`. Breaking it on purpose ships a bad deploy, so the tools have a story to find: a deploy that lowered the database pool size, followed by pool-exhausted errors in the log.
+The toy service is a tiny HTTP server. Breaking it on purpose ships a bad deploy, so the tools have a story to find: a deploy that lowered the database pool size, followed by pool-exhausted errors in the log.
 
 ### Step 2: Tell the Agent How to Investigate
 
@@ -510,7 +510,7 @@ const result = await generateText({
 
 If the cap is hit, the agent says it stopped early and asks a person to look.
 
-![Sequence diagram of the agent loop. The agent calls generateText with the alert, the instructions and the tools. For at most 8 steps, the model asks for a read tool, the agent sends a GET to the checkout service on port 4000, and passes the body back as the tool result. The loop ends on a reply, which goes in the thread, or on a restart_service call, which becomes an approval and waits.](pictures/agent-loop.png)
+![Sequence diagram of the agent loop. The agent calls generateText with the alert, the instructions and the tools. For at most 8 steps, the model asks for a read tool, the agent sends a GET to the toy service on port 4000, and passes the body back as the tool result. The loop ends on a reply, which goes in the thread, or on a restart_service call, which becomes an approval and waits.](pictures/agent-loop.png)
 
 The reply goes in the thread of the message that woke the agent, with the parent's timestamp in `thread_ts` when that message was itself a reply.
 
@@ -518,7 +518,7 @@ The reply goes in the thread of the message that woke the agent, with the parent
 
 `restart_service` is the agent's only write tool. The prompt says never to act without approval. This section makes that true even when the model disagrees.
 
-![Two requests from two people. In request 1, a teammate posts in the alerts channel, your server verifies, routes and dedupes the event, and the agent asks for restart_service, which has no execute function and doesn't run. In request 2, a named approver clicks Approve, your server checks the approver list, the 15-minute expiry and the pending state, and the checkout service restarts once.](pictures/two-requests.png)
+![Two requests from two people. In request 1, a teammate posts in the alerts channel, your server verifies, routes and dedupes the event, and the agent asks for restart_service, which has no execute function and doesn't run. In request 2, a named approver clicks Approve, your server checks the approver list, the 15-minute expiry and the pending state, and the toy service restarts once.](pictures/two-requests.png)
 
 ### Step 1: Give the Write Tool No `execute`
 
@@ -632,13 +632,13 @@ As the docs put it, "Permission rules are enforced by Claude Code, not by the mo
 
 ## Full Walkthrough
 
-Fill in `.env` and start the two processes from [Step 2 of the Slack setup](#heading-step-2-answer-the-url-check). Then break the checkout service on purpose:
+Fill in `.env` and start the two processes from [Step 2 of the Slack setup](#heading-step-2-answer-the-url-check). Then break the toy service on purpose:
 
 ```bash
 curl -X POST http://127.0.0.1:4000/control/break
 ```
 
-The checkout service ships a bad deploy and starts failing. These lines are from its log file in the dry run:
+The toy service ships a bad deploy and starts failing. These lines are from its log file in the dry run:
 
 ```text
 2026-12-04T10:41:10.041Z INFO checkout: started v1.4.0
@@ -678,7 +678,7 @@ The two deliveries had different event IDs and started one investigation. Only t
 
 ### How to Test the Pattern Without Slack
 
-The test suite swaps Slack for a recording client and the model for a scripted one, while the checkout service runs for real, so everything runs without a Slack app or a model key:
+The test suite swaps Slack for a recording client and the model for a scripted one, while the toy service runs for real, so everything runs without a Slack app or a model key:
 
 ```bash
 npm test
@@ -688,7 +688,7 @@ Four tests check this tutorial's claims directly:
 
 - A retry with the same `event_id` gets a 200 and no second reply.
 - A message carrying the bot's own `bot_id` gets no 👀 and no reply.
-- A click from someone not on the approver list leaves the approval pending and the checkout service broken.
+- A click from someone not on the approver list leaves the approval pending and the toy service broken.
 - A second Approve on an approved approval doesn't run `restart_service` again.
 
 I didn't trust tests that passed on the first run, so I broke the code on purpose to check them. Moving dedupe before routing fails the thread-broadcast test, and removing the guard around the message edit fails the approval test that expects the restart to run anyway.
