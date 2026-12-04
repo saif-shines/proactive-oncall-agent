@@ -1,0 +1,20 @@
+{
+  "name": "proactive-oncall-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A small on-call agent that starts work when a signed event arrives.",
+  "engines": {
+    "node": ">=24.15.0 <25 || >=25.7.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "toy": "node toy-service/server.js",
+    "fake-slack": "node --env-file-if-exists=.env scripts/fake-slack.js",
+    "test": "node --test --test-timeout=20000"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.129",
+    "ai": "7.1.0"
+  }
+}
