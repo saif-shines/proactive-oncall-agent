@@ -24,7 +24,7 @@ This tutorial doesn't cover giving the agent each user's own accounts, which my 
 - [Prerequisites](#heading-prerequisites)
 - [What Is a Proactive Agent?](#heading-what-is-a-proactive-agent)
 - [Why Waking the Agent on Every Event Breaks](#heading-why-waking-the-agent-on-every-event-breaks)
-- [How a Real On-Call Agent Uses This Pattern](#heading-how-a-real-on-call-agent-uses-this-pattern)
+- [How a Team Runs This Pattern in Production](#heading-how-a-team-runs-this-pattern-in-production)
 - [Architecture Overview](#heading-architecture-overview)
 - [How to Create the Slack App and Subscribe to Events](#heading-how-to-create-the-slack-app-and-subscribe-to-events)
 - [How to Receive and Verify a Signed Webhook](#heading-how-to-receive-and-verify-a-signed-webhook)
@@ -41,7 +41,7 @@ This tutorial doesn't cover giving the agent each user's own accounts, which my 
 
 The agent is called `proactive-oncall-agent`. Each time a teammate posts in the alerts channel, or @mentions the bot in another channel, it does five things:
 
-1. Checks that the request really came from Slack, and answers Slack within three seconds.
+1. Checks that the request came from Slack, and answers Slack within three seconds.
 2. Drops the event if it has already seen it.
 3. Decides whether the event deserves the agent at all, and reacts with 👀 if it does.
 4. Investigates a toy service with three read tools, then replies in the thread with each finding marked as confirmed or as a hypothesis.
@@ -79,7 +79,7 @@ Useful background, though none of it is a hard requirement:
 - Tool calling, sometimes called function calling. If it's new to you, the handbook's [What Are AI Agent Tools?](https://www.freecodecamp.org/news/ai-agent-per-user-oauth-slack-github/#heading-what-are-ai-agent-tools) section covers what this tutorial needs.
 - What a webhook is: an HTTP request another app sends you when something happens.
 
-The agent posts real Slack messages and the approval runs a real restart of the toy service, so use a test channel until you've watched a few runs.
+The agent posts in your Slack channel, and clicking Approve restarts the toy service, so use a test channel until you've watched it a few times.
 
 You don't need the Slack app to begin. The repository ships a fake-Slack script that signs and sends the same requests Slack would, so you can try each step on your own machine first:
 
@@ -133,14 +133,14 @@ A person's message has no `bot_id`. The bot's reply carries one, and its `user` 
 
 The rest of this tutorial fixes each problem: the ack and dedupe store for the first, the routing rule for the second and third, and the approval for writes.
 
-## How a Real On-Call Agent Uses This Pattern
+## How a Team Runs This Pattern in Production
 
 The demo copies its shape from an on-call agent a platform team runs in production. I won't name it, and none of its code is in the demo.
 
 - One policy file decides deliver or drop. A person's post in the alerts channel, an @mention in a known channel, or a DM from its owner is delivered. Everything else is dropped, including its own messages, and it reacts 👀 to every event it delivers.
 - Its prompt says to investigate, not fix, and not to call a cause "confirmed" unless tool output backs every step. Nothing in its code enforces that.
 - Its one write tool, a database insert, stops at a permission prompt that needs three engineers or the owner. One deny closes the request, and it expires after 24 hours. A deny list stops the agent editing its own policy, settings or tool config.
-- It runs in a sandbox where tokens are placeholders, and a proxy on the host adds the real ones.
+- It runs in a sandbox where tokens are placeholders, and a proxy on the host fills them in on the way out.
 - A new alert joins the task list without interrupting the current investigation.
 - Raw alert-bot messages don't wake it, because waking on every alert was too noisy and running a model on every message cost too much.
 
@@ -224,7 +224,7 @@ function readBody(req) {
 }
 ```
 
-If you parse first, `JSON.stringify` won't reproduce Slack's exact bytes, and the check fails on real Slack requests.
+If you parse first, `JSON.stringify` won't reproduce Slack's exact bytes, and the check fails on every request Slack sends.
 
 ### Step 2: Check the Timestamp, Then the Signature
 
@@ -604,7 +604,7 @@ Finally, `close` updates the row only `WHERE state = 'pending'`. A double click,
 
 After an approval closes, the bot edits the message to name who decided and removes the buttons. On Approve, it runs `restart_service` and posts the result in the thread.
 
-The demo needs one approver. The real agent uses a quorum, where any single deny wins.
+The demo needs one approver. The team's agent asks for a quorum instead, and any single deny wins.
 
 ### If Your Agent Runs on Claude, Close the Permissions in `settings.json`
 
@@ -651,7 +651,7 @@ Now post an alert in your alerts channel:
 
 > checkout is returning 500s since the last deploy
 
-The server logs one line per stage. This is the dry run, with no Slack token, so the reaction appears as a logged call instead of a real one:
+The server logs one line per stage. This is the dry run, with no Slack token, so the reaction shows up as a log line instead of in Slack:
 
 ```text
 {"stage":"received","path":"/slack/events","event_id":"Ev058CFDF55F"}
@@ -678,7 +678,7 @@ The two deliveries had different event IDs and started one investigation. Only t
 
 ### How to Test the Pattern Without Slack
 
-The test suite swaps Slack for a recording client and the model for a scripted one, while the toy service runs for real, so everything runs without a Slack app or a model key:
+The test suite swaps Slack for a recording client and the model for a scripted one, while the toy service still runs as a normal HTTP server, so everything runs without a Slack app or a model key:
 
 ```bash
 npm test
@@ -709,7 +709,7 @@ Each row changes only the source's signature scheme, the read tools and the rout
 
 Most of your design time goes into the routing rule, because deciding which events deserve a model run is specific to your team.
 
-One rule from the real agent carries over to every row: an agent shouldn't depend on the services it watches, or it goes down during the incident it was meant to help with.
+One rule from the team's agent carries over to every row: an agent shouldn't depend on the services it watches, or it goes down during the incident it was meant to help with.
 
 ## What Went Wrong When I Built This
 
@@ -721,7 +721,7 @@ My first routing rule only checked whether a message was in the alerts channel. 
 
 ### A Mention Disappears When It's Also a Thread Reply
 
-With dedupe running first, the dropped `thread_broadcast` copy recorded the key, and the real `app_mention` was marked a duplicate. The fix is to route first and dedupe only what you deliver.
+With dedupe running first, the dropped `thread_broadcast` copy recorded the key, and the `app_mention` that should have woken the agent was marked a duplicate. The fix is to route first and dedupe only what you deliver.
 
 ### The Agent Starts a New Thread Under a Reply
 
