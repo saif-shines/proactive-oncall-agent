@@ -1,10 +1,14 @@
-# How to Build a Proactive On Call Agent
+# How to Build an AI Agent That Answers Slack Alerts by Itself
 
-You probably start your AI agents the way I start mine. Someone types, the agent answers, and then it sits idle until the next message. We built it to wait for a person, so it waits.
+Today, an agent's session starts when you send the first prompt. It responds or acts on that, and then on each follow-up turn you send.
 
-An alert doesn't come with a person typing. It lands in your team's Slack channel at 3 a.m., and an agent that only runs when someone talks to it never sees it.
+I think agents are now reliable enough to at least give us a first analysis, or a report, of any situation. For us, the first use case staring us in the face was on-call.
 
-Engineers aren't the only ones asking, either. Someone in marketing can @mention the same agent and ask what shipped last, to plan the next newsletter. The agent can answer from the same deploy list it reads during an incident.
+An alert doesn't come with a person typing. It usually lands in your team's Slack channel at 3 a.m., and an agent that only runs when someone talks to it can't help until a person wakes up and describes the situation.
+
+An agent that can see your production code and databases could also be useful beyond engineering.
+
+Someone in marketing can @mention the same agent and ask what shipped last, to plan the next newsletter. The agent can answer from the same deploy list it reads during an incident.
 
 In this tutorial, you'll build that agent. When a teammate posts an alert or @mentions it, the agent investigates a small service, replies in the thread, and asks before it restarts anything. It needs five pieces, and only one of them is the model:
 
@@ -17,6 +21,8 @@ In this tutorial, you'll build that agent. When a teammate posts an alert or @me
 You'll write each piece in plain Node, with no framework, so you can match every safety claim to the line that enforces it.
 
 This tutorial doesn't cover giving the agent each user's own accounts, which my [per-user OAuth handbook](https://www.freecodecamp.org/news/ai-agent-per-user-oauth-slack-github/) does, or Socket Mode, which hides most of what you'll learn here.
+
+![A teammate @mentions the agent in Slack to ask which connectors were added after Nov 24. The agent reacts with 👀 and answers in the thread with the list.](https://cdn.hashnode.com/uploads/covers/5d426742d3ccd88c5676d4a2/38277d7b-a358-40e9-81e7-222a73a8ddb9.png align="center")
 
 ## Table of Contents
 
@@ -94,7 +100,7 @@ cp .env.example .env
 
 A chatbot waits for a person to type. A proactive agent starts work when a trigger reaches it.
 
-Not everyone would call this agent proactive. Langfuse's [Evaluating proactive agents](https://langfuse.com/blog/2026-11-19-evaluating-proactive-agents) counts a webhook that triages every new ticket as reactive, because it treats each trigger as an instruction. I use the word because the routing rule drops most events, and on the ones it keeps, the agent decides how far to go, from a thread reply to asking for a restart.
+Not everyone would call this agent proactive. A stricter definition says an agent that acts on every trigger is reactive, and only one that decides whether to act at all is proactive. I use the word because the routing rule drops most events, and on the ones it keeps, the agent decides how far to go, from a thread reply to asking for a restart.
 
 Underneath, both run the same loop: the model reads an input, calls tools, and decides the next step. What changes is where the input comes from.
 
@@ -150,11 +156,11 @@ The demo keeps the routing rule, the 👀, investigate-don't-fix, and the approv
 
 The system has two flows that happen at different times. Setup time happens once: you create the Slack app, point it at your server, and Slack checks that the URL answers.
 
-![Sequence diagram of setup time. You create the Slack app with four bot scopes and paste the Request URL. Slack sends url_verification with a challenge string to your server on port 3000, and your server echoes the challenge back with a 200.](pictures/setup-time.png)
+![Sequence diagram of setup time. You create the Slack app with four bot scopes and paste the Request URL. Slack sends url_verification with a challenge string to your server on port 3000, and your server echoes the challenge back with a 200.](https://cdn.hashnode.com/uploads/covers/5d426742d3ccd88c5676d4a2/d5c69306-205e-4b2d-a3d9-9c68812aa7e6.png align="center")
 
 Event time happens on every event. Your server answers Slack before the agent runs, and every check before the model is a plain function that logs its answer, so when the agent stays quiet, the log says why.
 
-![Sequence diagram of event time. Slack posts a signed raw body to /slack/events. Your server verifies the signature, runs the routing rule, checks the dedupe store, and returns 200 in under 3 seconds. It then adds the eyes reaction and enqueues the task. A worker calls the three read tools, replies in the thread, and posts Approve and Deny buttons only when the agent asks for a write.](pictures/event-time.png)
+![Sequence diagram of event time. Slack posts a signed raw body to /slack/events. Your server verifies the signature, runs the routing rule, checks the dedupe store, and returns 200 in under 3 seconds. It then adds the eyes reaction and enqueues the task. A worker calls the three read tools, replies in the thread, and posts Approve and Deny buttons only when the agent asks for a write.](https://cdn.hashnode.com/uploads/covers/5d426742d3ccd88c5676d4a2/ca3ad60e-0d0e-41e0-8031-dbe2f084351a.png align="center")
 
 ## How to Create the Slack App and Subscribe to Events
 
@@ -202,7 +208,7 @@ If Slack shows an error after you paste the URL, the server wasn't running yet o
 
 Under **Subscribe to bot events**, add `message.channels` and `app_mention`. The first sends every message in the public channels the bot has joined. The second sends @mentions of the bot ([message.channels](https://docs.slack.dev/reference/events/message.channels)).
 
-Set `ALERTS_CHANNEL_ID` in `.env` to your alerts channel's ID, invite the bot with `/invite @your-bot`, and restart the server. Its first lines now say `"slack":"live"` and log your bot's IDs from `auth.test`:
+Set `ALERTS_CHANNEL_ID` in `.env` to your alerts channel's ID, invite the bot with `/invite @your-bot`, and restart the server. Its first lines now say `"slack":"live"` and log your bot's IDs from `auth.test`.
 
 ## How to Receive and Verify a Signed Webhook
 
@@ -387,7 +393,7 @@ export function route(event, identity, config) {
 
 The rules run in order, and the first one that answers wins.
 
-![The five routing rules in order: self_echo drops, subtype drops, bot_message drops, alerts_channel delivers, and mention delivers. If no rule answers, the event is dropped as not_alerts_channel.](pictures/routing-rule.png)
+![The five routing rules in order: self_echo drops, subtype drops, bot_message drops, alerts_channel delivers, and mention delivers. If no rule answers, the event is dropped as not_alerts_channel.](https://cdn.hashnode.com/uploads/covers/5d426742d3ccd88c5676d4a2/12cb29b9-1003-4c08-8a60-5f34464465f4.png align="center")
 
 Self-echo comes first because it prevents a loop. The bot's replies land in the alerts channel, so if the alerts-channel rule ran first, every reply would wake the agent. The bot-message rule keeps a monitoring bot's alert from waking the agent too. A person decides which alerts deserve a model run, and since every delivered event is a paid call, this rule also sets your model spend.
 
@@ -510,7 +516,7 @@ const result = await generateText({
 
 If the cap is hit, the agent says it stopped early and asks a person to look.
 
-![Sequence diagram of the agent loop. The agent calls generateText with the alert, the instructions and the tools. For at most 8 steps, the model asks for a read tool, the agent sends a GET to the toy service on port 4000, and passes the body back as the tool result. The loop ends on a reply, which goes in the thread, or on a restart_service call, which becomes an approval and waits.](pictures/agent-loop.png)
+![Sequence diagram of the agent loop. The agent calls generateText with the alert, the instructions and the tools. For at most 8 steps, the model asks for a read tool, the agent sends a GET to the toy service on port 4000, and passes the body back as the tool result. The loop ends on a reply, which goes in the thread, or on a restart_service call, which becomes an approval and waits.](https://cdn.hashnode.com/uploads/covers/5d426742d3ccd88c5676d4a2/53931306-7a3f-4b9b-ba4f-c4e44803c425.png align="center")
 
 The reply goes in the thread of the message that woke the agent, with the parent's timestamp in `thread_ts` when that message was itself a reply.
 
@@ -518,7 +524,7 @@ The reply goes in the thread of the message that woke the agent, with the parent
 
 `restart_service` is the agent's only write tool. The prompt says never to act without approval. This section makes that true even when the model disagrees.
 
-![Two requests from two people. In request 1, a teammate posts in the alerts channel, your server verifies, routes and dedupes the event, and the agent asks for restart_service, which has no execute function and doesn't run. In request 2, a named approver clicks Approve, your server checks the approver list, the 15-minute expiry and the pending state, and the toy service restarts once.](pictures/two-requests.png)
+![Two requests from two people. In request 1, a teammate posts in the alerts channel, your server verifies, routes and dedupes the event, and the agent asks for restart_service, which has no execute function and doesn't run. In request 2, a named approver clicks Approve, your server checks the approver list, the 15-minute expiry and the pending state, and the toy service restarts once.](https://cdn.hashnode.com/uploads/covers/5d426742d3ccd88c5676d4a2/6ad9cc81-2560-424f-9ebc-bf9b90903807.png align="center")
 
 ### Step 1: Give the Write Tool No `execute`
 
@@ -626,9 +632,7 @@ Permission rules live in `.claude/settings.json` in three lists: `deny`, `ask` a
 }
 ```
 
-The read tools run without asking, and shell, file edits and web requests aren't in the agent's tool list at all. The restart matches an `ask` rule, so the Agent SDK sends it to your `canUseTool` callback, where you'd post the Slack approval. If you set `settingSources` yourself, include `"project"` so the SDK reads this file.
-
-As the docs put it, "Permission rules are enforced by Claude Code, not by the model." This file isn't part of the demo repo.
+The read tools run without asking, and shell, file edits and web requests aren't in the agent's tool list at all. The restart matches an `ask` rule, so the Agent SDK sends it to your `canUseTool` callback, where you'd post the Slack approval. If you set `settingSources` yourself, include `"project"` so the SDK reads this file.These Permission rules are enforced by Claude Code, not by the model
 
 ## Full Walkthrough
 
@@ -691,7 +695,7 @@ Four tests check this tutorial's claims directly:
 - A click from someone not on the approver list leaves the approval pending and the toy service broken.
 - A second Approve on an approved approval doesn't run `restart_service` again.
 
-I didn't trust tests that passed on the first run, so I broke the code on purpose to check them. Moving dedupe before routing fails the thread-broadcast test, and removing the guard around the message edit fails the approval test that expects the restart to run anyway.
+Moving dedupe before routing fails the thread-broadcast test, and removing the guard around the message edit fails the approval test that expects the restart to run anyway.
 
 ## How to Apply the Pattern to Other Use Cases
 
